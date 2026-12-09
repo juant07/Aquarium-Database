@@ -56,6 +56,10 @@ naam, merk/type, aantal, vermogen (W), aankoopdatum en een notitie.
 Onder de metingen staan statistieken (min, gemiddelde, max) over 30, 90 of
 365 dagen.
 
+Per aquarium stel je onder "Instellingen" in of je metingen doet en hoe vaak
+(elke N dagen). Staat het uit, dan verdwijnen de badge en de herinnering voor
+die bak; de meetgeschiedenis blijft bewaard.
+
 BACKUP, EXPORT EN HERSTELLEN
 ----------------------------
 Onder "Instellingen: zoeksites" (bovenaan) staan ook:
@@ -285,6 +289,10 @@ name, brand/type, quantity, power (W), purchase date and a note.
 
 Below the measurements you find statistics (min, average, max) over 30, 90 or
 365 days.
+
+Per aquarium you set under "Settings" whether you take measurements and how
+often (every N days). When off, the badge and the reminder for that tank
+disappear; the measurement history is kept.
 
 BACKUP, EXPORT AND RESTORE
 --------------------------

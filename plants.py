@@ -15,7 +15,7 @@ PHOTOS = os.path.join(DATA, "photos")
 NOTIFY_CFG = os.path.join(DATA, "notify.json")
 BACKUPS = os.path.join(DATA, "backups")
 UPDATE_CFG = os.path.join(DATA, ".latest_version")
-VERSION = "1.3.2"
+VERSION = "1.4.0"
 DIGEST = os.path.join(DATA, ".digest_sent")
 PORT = 8377
 
@@ -97,17 +97,18 @@ def meld_late_taken():
     # en zouden anders elke dag opnieuw gemeld worden zonder afgevinkt te kunnen worden.
     rows = c.execute("SELECT t.titel,t.interval_dagen,t.laatst_gedaan,a.naam "
                      "FROM taken t JOIN aquaria a ON a.id=t.tank_id").fetchall()
-    meet = c.execute("SELECT a.naam, MAX(i.datum) FROM aquaria a "
-                     "LEFT JOIN inspecties i ON i.tank_id=a.id GROUP BY a.id").fetchall()
+    meet = c.execute("SELECT a.naam, a.meet_interval, MAX(i.datum) FROM aquaria a "
+                     "LEFT JOIN inspecties i ON i.tank_id=a.id "
+                     "WHERE COALESCE(a.meten,1)=1 GROUP BY a.id").fetchall()
     c.close()
     late = [(t, an, ll) for t, iv, ll, an in rows if overdue(ll, iv) is True]
     oud = []
-    for an, laatste in meet:
+    for an, interval, laatste in meet:
         try:
             dagen = (date.today() - date.fromisoformat(laatste)).days if laatste else None
         except ValueError:
             dagen = None
-        if dagen is None or dagen > MEET_DAGEN:
+        if dagen is None or dagen > (interval or MEET_DAGEN):
             oud.append((an, dagen))
     if not late and not oud:
         return False
@@ -157,7 +158,9 @@ def db():
                   "SELECT id,tank_id FROM plants WHERE tank_id IS NOT NULL")
     c.execute("CREATE TABLE IF NOT EXISTS aquaria(id INTEGER PRIMARY KEY, naam TEXT)")
     acols = {r[1] for r in c.execute("PRAGMA table_info(aquaria)")}
-    for col, typ in (("liters", "REAL"), ("wissel_pct", "REAL")):
+    for col, typ in (("liters", "REAL"), ("wissel_pct", "REAL"),
+                     ("meten", "INTEGER DEFAULT 1"),
+                     ("meet_interval", "INTEGER DEFAULT 14")):
         if col not in acols:
             c.execute(f"ALTER TABLE aquaria ADD COLUMN {col} {typ}")
     c.execute("""CREATE TABLE IF NOT EXISTS inspecties(
@@ -314,7 +317,7 @@ img.thumb{width:48px;height:34px;object-fit:cover;border-radius:3px;display:bloc
 <a href="/export.csv?tank=@@TID@@">CSV exporteren</a></p>
 <form method=post action=/tank_settings>
 <input type=hidden name=tank value=@@TID@@><input type=hidden name=soort value=@@SOORT@@>
-<small>Per bak: liters en waterwissel-% (leeg = onbekend / 30%)</small>
+<small>Per bak: liters, waterwissel-% en metingen (leeg = onbekend / 30%)</small>
 @@TANKVELDEN@@
 <button>Opslaan</button>
 </form>
@@ -581,8 +584,8 @@ EN_REPL = [
     ("Zoek info", "Find info"),
     ("Backup downloaden", "Download backup"),
     ("CSV exporteren", "Export CSV"),
-    ("Per bak: liters en waterwissel-% (leeg = onbekend / 30%)",
-     "Per tank: litres and water-change % (empty = unknown / 30%)"),
+    ("Per bak: liters, waterwissel-% en metingen (leeg = onbekend / 30%)",
+     "Per tank: litres, water-change % and measurements (empty = unknown / 30%)"),
     ("Instellingen: zoeksites", "Settings: search sites"),
     ("Planten zoeken via (volgorde, kommagescheiden)", "Search plants via (order, comma-separated)"),
     ("Vissen zoeken via (volgorde, kommagescheiden)", "Search fish via (order, comma-separated)"),
@@ -646,6 +649,8 @@ T = {
         "confirm_del": "Verwijderen?",
         "bronfout": "kon niet doorzocht worden",
         "no_measure": "nog geen meting",
+        "measure_off": "metingen uit",
+        "every_short": "elke",
         "measure_0": "laatste meting: vandaag",
         "measure_1": "laatste meting: gisteren",
         "measure_n": "laatste meting: {n} dagen geleden",
@@ -679,6 +684,8 @@ T = {
         "confirm_del": "Delete?",
         "bronfout": "could not be searched",
         "no_measure": "no measurement yet",
+        "measure_off": "measurements off",
+        "every_short": "every",
         "measure_0": "last measurement: today",
         "measure_1": "last measurement: yesterday",
         "measure_n": "last measurement: {n} days ago",
@@ -750,14 +757,17 @@ def page(c, tank, soort="plant", msg=None, pageno=1, per=PER_PAGE, per_set=False
     tpl_page, tpl_card, tpl_insp = TPL[lang]
     soort = "vis" if soort == "vis" else "plant"
     per = per if isinstance(per, int) and 1 <= per <= 200 else PER_PAGE
-    tid, tnaam, tliter, tpct = c.execute(
-        "SELECT id,naam,liters,wissel_pct FROM aquaria WHERE id=?",
-        (tank,)).fetchone() or (1, "Aquarium", None, None)
-    tanks = c.execute("SELECT id,naam,liters,wissel_pct FROM aquaria ORDER BY id").fetchall()
+    tid, tnaam, tliter, tpct, tmeet, tint = c.execute(
+        "SELECT id,naam,liters,wissel_pct,meten,meet_interval FROM aquaria WHERE id=?",
+        (tank,)).fetchone() or (1, "Aquarium", None, None, 1, MEET_DAGEN)
+    tanks = c.execute("SELECT id,naam,liters,wissel_pct,meten,meet_interval "
+                      "FROM aquaria ORDER BY id").fetchall()
+    meet_aan = tmeet is None or bool(tmeet)
+    meet_interval = tint if tint and tint > 0 else MEET_DAGEN
     qs = "&soort=vis" if soort == "vis" else ""
     tabs = " ".join(
         f'<a href="/?tank={i}{qs}"{" class=on" if i == tid else ""}>{html.escape(n)}</a>'
-        for i, n, _, _ in tanks)
+        for i, n, *_ in tanks)
     sectabs = " ".join(
         f'<a href="/?tank={tid}{"&soort=vis" if k == "vis" else ""}"'
         f'{" class=on" if k == soort else ""}>{t("fish" if k == "vis" else "plants")}</a>'
@@ -768,7 +778,7 @@ def page(c, tank, soort="plant", msg=None, pageno=1, per=PER_PAGE, per_set=False
     checks = lambda sel: "".join(
         f'<label><input type=checkbox name=tank_id value={i}'
         f'{" checked" if i in sel else ""}>{html.escape(n)}</label>'
-        for i, n, _, _ in tanks)
+        for i, n, *_ in tanks)
 
     rows = c.execute(
         "SELECT DISTINCT p.id,p.naam,p.link,p.plaats,p.land,p.van_wie,p.foto,"
@@ -881,14 +891,17 @@ def page(c, tank, soort="plant", msg=None, pageno=1, per=PER_PAGE, per_set=False
         insp_html.append(f"<small style=color:#9ab>{t('last30')}</small>")
 
     meetbadge = ""
-    if not insp:
+    if not meet_aan:
+        meetbadge = f'<span class="pill ok">{t("measure_off")}</span>'
+    elif not insp:
         meetbadge = f'<span class="pill late">{t("no_measure")}</span>'
     else:
         try:
             dagen = (date.today() - date.fromisoformat(insp[0][1])).days
         except (TypeError, ValueError):
             dagen = 0
-        kl = "late" if dagen > 30 else ("warn" if dagen > MEET_DAGEN else "ok")
+        kl = ("late" if dagen > meet_interval * 2
+              else "warn" if dagen > meet_interval else "ok")
         lab = (t("measure_0") if dagen <= 0 else
                t("measure_1") if dagen == 1 else t("measure_n").format(n=dagen))
         meetbadge = f'<span class="pill {kl}">{lab}</span>'
@@ -915,8 +928,12 @@ def page(c, tank, soort="plant", msg=None, pageno=1, per=PER_PAGE, per_set=False
         f'<input type=number step=1 min=0 name=liters_{i} style="width:6rem"'
         f' placeholder="L" value="{v(li)}"> '
         f'<input type=number step=1 min=1 max=100 name=pct_{i} style="width:5rem"'
-        f' placeholder="%" value="{v(w)}"> %</label>'
-        for i, n, li, w in tanks)
+        f' placeholder="%" value="{v(w)}"> % '
+        f'<span class=netopt><input type=checkbox name=meten_{i} value=1'
+        f'{" checked" if mt is None or mt else ""}> {t("measurements")}</span> '
+        f'{t("every_short")} <input type=number name=interval_{i} min=1 max=365'
+        f' style="width:4.5rem" value="{v(mi or MEET_DAGEN)}"> {t("days")}</label>'
+        for i, n, li, w, mt, mi in tanks)
 
     taken_html = []
     for kid, titel, interval, laatst in taken:
@@ -1624,9 +1641,13 @@ class H(BaseHTTPRequestHandler):
         if path == "/tank_settings":
             for (i,) in c.execute("SELECT id FROM aquaria").fetchall():
                 li, w = num(g(f"liters_{i}")), num(g(f"pct_{i}"))
-                c.execute("UPDATE aquaria SET liters=?,wissel_pct=? WHERE id=?",
+                iv = num(g(f"interval_{i}"))
+                c.execute("UPDATE aquaria SET liters=?,wissel_pct=?,meten=?,"
+                          "meet_interval=? WHERE id=?",
                           (li if li and li > 0 else None,
-                           w if w and 0 < w <= 100 else None, i))
+                           w if w and 0 < w <= 100 else None,
+                           1 if g(f"meten_{i}") == "1" else 0,
+                           int(iv) if iv and 1 <= iv <= 365 else MEET_DAGEN, i))
             c.commit()
             return c.close() or self._redirect(g("tank") or None, g("soort"), "Opgeslagen")
 

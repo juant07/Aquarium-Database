@@ -139,7 +139,28 @@ assert 'saveAll()' in html_ and 'Alles opslaan' in html_, "bulk-opslaan-knop ont
 assert 'Save all' in filt_en, "bulk-knop niet vertaald"
 assert 'value="150"' in html_ and 'value="25"' in html_, "tankvelden niet gequote"
 assert not re.search(r'value="[^"]*[<>]', html_), "value-attribuut loopt door in de tag"
-assert 'name=liters_' in html_ and 'name=pct_' in html_
+assert 'name=liters_' in html_ and 'name=pct_'
+assert f'name=meten_{tid} value=1 checked' in html_, "meet-toggle ontbreekt"
+assert f'name=interval_{tid}' in html_ and 'metingen uit' not in html_
+c = plants.db()
+c.execute("UPDATE aquaria SET meten=0 WHERE id=?", (tid,))
+c.commit()
+off = plants.page(c, tid, "plant")
+off_en = plants.page(c, tid, "plant", lang="en")
+c.close()
+assert 'metingen uit' in off and 'measurements off' in off_en, "meet-toggle badge"
+sent = []
+plants.notify = lambda bericht, titel: sent.append(bericht) or True
+c = plants.db()
+c.execute("UPDATE aquaria SET meten=1,meet_interval=1 WHERE id=?", (tid,))
+c.execute("DELETE FROM inspecties WHERE tank_id=?", (tid,))
+c.commit(); c.close()
+assert plants.meld_late_taken() and "Testbak" in sent[-1], "oude meting niet gemeld"
+sent.clear()
+c = plants.db()
+c.execute("UPDATE aquaria SET meten=0")
+c.commit(); c.close()
+assert not plants.meld_late_taken() and not sent, "uitgezette metingen geven melding"
 
 
 class Checker(HTMLParser):

@@ -26,6 +26,8 @@ Broncode: <https://github.com/juant07/Aquarium-Database>
 - Logboek met gebeurtenissen (aankoop, verkoop, sterfte, snoeien, waterwissel, schoonmaak,
   overig) en een apparatuurlijst (merk, aantal, vermogen, aankoopdatum, notitie).
 - Statistieken met min/gemiddelde/max over 30, 90 of 365 dagen.
+- Per aquarium instelbaar of je metingen doet en hoe vaak (elke N dagen);
+  de badge en de herinnering volgen die frequentie.
 - Water-inspecties (GH, KH, temp, pH, NO₂, NO₃, PO₄, CO₂) met mini-grafiekjes van het verloop.
 - Onderhoudstaken met interval en een dagelijkse push/herinnering; waterwissel-taken tonen
   meteen hoeveel liter dat is bij het ingestelde volume en percentage.
